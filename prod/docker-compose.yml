@@ -16,8 +16,13 @@ services:
     image: autofolwarkwork/bidmax-frontend:prod
     container_name: frontend
     restart: unless-stopped
+    mem_limit: 1200m
+    memswap_limit: 1200m
+    labels:
+      - autoheal=true
     environment:
       NEXT_PUBLIC_API_URL: https://api.bidmax.eu
+      NODE_OPTIONS: --max-old-space-size=768
     # BFF routes (login, /api/private) call api.bidmax.eu from the container.
     # Resolve to the host so Traefik handles the request locally instead of via Cloudflare.
     extra_hosts:
@@ -26,6 +31,30 @@ services:
       - 3000
     networks:
       - traefik_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/en').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Restarts containers labeled autoheal=true when they become unhealthy.
+  # Docker healthchecks alone do not restart a still-running dead process.
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    container_name: autoheal
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: 10
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
 
   traefik:
     image: traefik:v3.5
